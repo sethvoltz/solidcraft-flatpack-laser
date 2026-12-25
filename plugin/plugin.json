@@ -1,0 +1,55 @@
+{
+  "id": "laser-svg",
+  "name": "Laser SVG",
+  "version": "0.1.0",
+  "description": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
+  "capabilities": ["formats@0.2"],
+  "runtime": {
+    "module": "laser-svg.wasm",
+    "commands": ["inspect.measure", "model.mesh"],
+    "entries": [
+      {
+        "name": "svg",
+        "kind": "exporter",
+        "extensions": ["svg"],
+        "label": "Laser SVG",
+        "input_schema": {
+          "type": "object",
+          "required": ["parts"],
+          "x-solidcraft-field-order": "declared",
+          "properties": {
+            "parts": {
+              "type": "array",
+              "title": "Parts",
+              "description": "The bodies to cut",
+              "minItems": 1,
+              "x-solidcraft-selection": {"version": 1, "accept": ["body"]}
+            },
+            "gap": {
+              "type": "number",
+              "title": "Gap between parts",
+              "unit": "mm",
+              "default": 5,
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "copies": {
+              "type": "integer",
+              "title": "Copies of each part",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 100
+            },
+            "ignore_back": {
+              "type": "boolean",
+              "title": "Ignore recesses on the back",
+              "description": "For a part with recesses on both sides, engrave the side with more",
+              "default": false
+            }
+          }
+        }
+      }
+    ],
+    "limits": {"fuel": 50000000000, "memory_mib": 128, "deadline_ms": 30000}
+  }
+}
