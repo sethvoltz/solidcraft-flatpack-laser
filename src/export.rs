@@ -37,7 +37,6 @@ struct Options {
     engraving: Engraving,
     #[serde(default)]
     both_sides: SideOption,
-    thickness: Option<f64>,
     #[serde(default)]
     allow_unmakeable: bool,
 }
@@ -123,11 +122,9 @@ fn parse<T: DeserializeOwned, E>(text: &str) -> Result<T, Failure<E>> {
     serde_json::from_str(text).map_err(|e| Failure::Message(format!("SolidCraft sent something this plugin can't read ({e})")))
 }
 
-fn explain(name: &str, problem: Problem, options: &Options) -> String {
+fn explain(name: &str, problem: Problem) -> String {
     match problem {
         Problem::NotFlat => format!("“{name}” isn't a flat part."),
-        Problem::TwoWays(a, b) => format!("“{name}” could lie two ways, {} or {} mm thick. Set Sheet thickness to choose.", round(a), round(b)),
-        Problem::WrongThickness => format!("“{name}” isn't {} mm thick any way it can lie flat.", number(options.thickness.unwrap_or_default())),
         Problem::EngravedOnBothSides => format!("“{name}” has recesses on both sides, and a laser reaches only one. Choose one under Recesses on both sides."),
         Problem::Hidden => {
             format!("“{name}” has something a laser can't cut from above, such as a hole in its edge, an angled hole or a hollow. Turn on Allow what a laser can't make to export only what shows from above.")
@@ -154,7 +151,6 @@ pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<Strin
             SideOption::Bottom => BothSides::Bottom,
         },
         allow_unmakeable: options.allow_unmakeable,
-        thickness: options.thickness,
     };
 
     // A body in a second copy of its component has a name of its own, "Lid (Box:2)", but only the
@@ -210,7 +206,7 @@ pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<Strin
                 let curves = Curves { tolerance, circular: circular.as_deref() };
                 drawings.insert(body, Some(Drawing::new(&part, &curves, matches!(options.engraving, Engraving::Outline))));
             }
-            Err(problem) => problems.push(explain(name, problem, &options)),
+            Err(problem) => problems.push(explain(name, problem)),
         }
     }
     if !problems.is_empty() {

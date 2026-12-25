@@ -52,14 +52,6 @@
                 {"const": "outline", "title": "Outlines (blue)"}
               ]
             },
-            "thickness": {
-              "type": "number",
-              "title": "Sheet thickness",
-              "description": "Only needed for a part that could lie more than one way. Leave empty to work it out",
-              "unit": "mm",
-              "minimum": 0.01,
-              "maximum": 1000
-            },
             "both_sides": {
               "type": "string",
               "title": "Recesses on both sides",

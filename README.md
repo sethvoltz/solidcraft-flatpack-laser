@@ -29,6 +29,8 @@ Flatpack isn't related to Flatpak, the Linux app format.
   the slope leads. Down and off the part, over an edge or into a hole, is a bevel, so a dish that
   breaks through an edge isn't engraved.
 - Parts are placed engraved side up in a simple block. Part names and thicknesses are in the SVG.
+- A part lies on its thinnest side, unless that would lose something, such as a hole through its
+  edge, and another way up would lose nothing.
 
 ## Limits
 
@@ -36,7 +38,6 @@ The export stops, names the part and writes nothing when it would have to guess 
 out. These have an option:
 
 - **Recesses on both sides**: choose which side to engrave.
-- **Sheet thickness**: needed when a part could lie more than one way, such as a 10 x 12 mm bar.
 - **Allow what a laser can't make**: raised details, holes in the edges, angled holes, hollows and
   recesses over 3 mm that go most of the way through. It exports what shows from above.
 
