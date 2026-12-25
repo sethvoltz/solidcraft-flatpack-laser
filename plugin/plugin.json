@@ -1,12 +1,12 @@
 {
   "id": "laser-svg",
   "name": "Laser SVG",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
   "capabilities": ["formats@0.2"],
   "runtime": {
     "module": "laser-svg.wasm",
-    "commands": ["inspect.measure", "model.mesh"],
+    "commands": ["inspect.measure", "model.mesh", "model.select"],
     "entries": [
       {
         "name": "svg",
@@ -50,10 +50,29 @@
                 {"const": "outline", "title": "Outlines (blue)"}
               ]
             },
-            "ignore_back": {
+            "thickness": {
+              "type": "number",
+              "title": "Sheet thickness",
+              "description": "Only needed for a part that could lie more than one way. Leave empty to work it out",
+              "unit": "mm",
+              "minimum": 0.01,
+              "maximum": 1000
+            },
+            "both_sides": {
+              "type": "string",
+              "title": "Recesses on both sides",
+              "description": "Which side to engrave when a part has recesses on both",
+              "default": "stop",
+              "oneOf": [
+                {"const": "stop", "title": "Stop and tell me"},
+                {"const": "top", "title": "Engrave the top or front"},
+                {"const": "bottom", "title": "Engrave the bottom or back"}
+              ]
+            },
+            "allow_unmakeable": {
               "type": "boolean",
-              "title": "Ignore recesses on the back",
-              "description": "For a part with recesses on both sides, engrave the side with more",
+              "title": "Allow what a laser can't make",
+              "description": "Leave out raised details and holes in the edges, and engrave deep recesses",
               "default": false
             }
           }

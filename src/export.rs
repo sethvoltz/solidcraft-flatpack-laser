@@ -1,19 +1,21 @@
 //! Reads the chosen bodies from the open design and exports them.
 
-use crate::geometry::{FlatPart, Mesh, Problem, flatten};
-use crate::sheet::{Item, svg};
+use crate::geometry::{BothSides, Choices, Mesh, Problem, flatten, is_plain_sheet};
+use crate::path::{Curves, number};
+use crate::sheet::{Drawing, svg};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-/// How far a line may stray from the curve it stands for, in mm.
-const FINE: f64 = 0.01;
-const COARSE: f64 = 0.1;
-/// The most `model.mesh` returns. Asking for more stops the whole export, even if the error is
-/// caught, so a detailed body is counted, then read coarsely, first.
-const MAX_VERTICES: f64 = 8192.0;
+/// How far a line may stray from the curve it stands for, in mm, coarsest first. Between one and
+/// the next SolidCraft at most doubles the points along a curve. Circles come out exact at any.
+const TOLERANCES: [f64; 3] = [0.1, 0.035, 0.01];
+/// The most `model.mesh` returns. Asking for more ends the whole export, even if the error is
+/// caught, so each finer mesh is only asked for when it is sure to fit.
 const MAX_TRIANGLES: f64 = 16384.0;
+/// A reply over 1 MiB ends the export too. A circular edge takes about 250 bytes.
+const MAX_CIRCULAR: f64 = 2000.0;
 
 #[derive(Debug)]
 pub enum Failure<E> {
@@ -28,12 +30,16 @@ struct Options {
     parts: Vec<Pick>,
     #[serde(default = "five")]
     gap: f64,
+    /// JSON may write a whole number as 2.0.
     #[serde(default = "one")]
-    copies: usize,
+    copies: f64,
     #[serde(default)]
     engraving: Engraving,
     #[serde(default)]
-    ignore_back: bool,
+    both_sides: SideOption,
+    thickness: Option<f64>,
+    #[serde(default)]
+    allow_unmakeable: bool,
 }
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -42,11 +48,19 @@ enum Engraving {
     Fill,
     Outline,
 }
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum SideOption {
+    #[default]
+    Stop,
+    Top,
+    Bottom,
+}
 fn five() -> f64 {
     5.0
 }
-fn one() -> usize {
-    1
+fn one() -> f64 {
+    1.0
 }
 #[derive(Deserialize)]
 struct Pick {
@@ -78,58 +92,100 @@ struct Size {
     #[serde(default)]
     vertices: f64,
     #[serde(default)]
-    faces: f64,
-    #[serde(default)]
     face_types: HashMap<String, f64>,
 }
 impl Size {
-    /// A closed mesh has two triangles for each corner of the body, and SolidCraft adds about 2.4
-    /// for each curved face even at its coarsest (measured on engraved text).
-    fn fewest_triangles(&self) -> f64 {
-        let flat = self.face_types.get("plane").copied().unwrap_or(self.faces);
-        2.0 * self.vertices + 2.4 * (self.faces - flat)
+    fn faces(&self, kinds: &[&str]) -> f64 {
+        kinds.iter().filter_map(|k| self.face_types.get(*k)).sum()
     }
+    /// About the fewest triangles in the coarsest mesh. A closed mesh has two for each corner, and
+    /// SolidCraft adds about 2.4 for each free-form face and at least this many along circles.
+    fn fewest_triangles(&self, circular: &[f64]) -> f64 {
+        let sides = |length: &f64| {
+            let radius = length / std::f64::consts::TAU;
+            let least = std::f64::consts::PI / (1.0 - (TOLERANCES[0] / radius).min(1.0)).acos();
+            [4.0, 8.0, 16.0, 24.0, 32.0, 48.0, 64.0].into_iter().find(|s| *s >= least).unwrap_or(64.0)
+        };
+        2.0 * self.vertices + 2.4 * self.faces(&["other", "spline"]) + 2.0 * circular.iter().map(|l| sides(l) - 1.0).sum::<f64>() + 4.0 * self.faces(&["cylinder"])
+    }
+}
+
+#[derive(Deserialize)]
+struct Edges {
+    matches: Vec<Edge>,
+}
+#[derive(Deserialize)]
+struct Edge {
+    length: f64,
 }
 
 fn parse<T: DeserializeOwned, E>(text: &str) -> Result<T, Failure<E>> {
     serde_json::from_str(text).map_err(|e| Failure::Message(format!("SolidCraft sent something this plugin can't read ({e})")))
 }
 
-/// The tolerance to ask for, given the size of the coarse mesh. A curve needs √10 times the points
-/// for a tenth of the tolerance.
-fn best_tolerance(vertices: usize, triangles: usize) -> f64 {
-    let room = (MAX_VERTICES / vertices as f64).min(MAX_TRIANGLES / triangles as f64) / 1.1;
-    (COARSE / (room * room)).clamp(FINE, COARSE)
+fn explain(name: &str, problem: Problem, options: &Options) -> String {
+    match problem {
+        Problem::NotFlat => format!("“{name}” isn't a flat part."),
+        Problem::TwoWays(a, b) => format!("“{name}” could lie two ways, {} or {} mm thick. Set Sheet thickness to choose.", round(a), round(b)),
+        Problem::WrongThickness => format!("“{name}” isn't {} mm thick any way it can lie flat.", number(options.thickness.unwrap_or_default())),
+        Problem::EngravedOnBothSides => format!("“{name}” has recesses on both sides, and a laser reaches only one. Choose one under Recesses on both sides."),
+        Problem::Hidden => {
+            format!("“{name}” has something a laser can't cut from above, such as a hole in its edge, an angled hole or a hollow. Turn on Allow what a laser can't make to export only what shows from above.")
+        }
+        Problem::Raised => format!("“{name}” has raised details, which a laser can't make. Turn on Allow what a laser can't make to leave them out."),
+        Problem::Deep(depth, thickness) => format!(
+            "“{name}” isn't a flat part: it is {} mm thick with a recess {} mm deep. Turn on Allow what a laser can't make to engrave the recess anyway.",
+            round(thickness),
+            round(depth)
+        ),
+    }
+}
+fn round(v: f64) -> String {
+    number((v * 100.0).round() / 100.0)
 }
 
 pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<String, E>) -> Result<String, Failure<E>> {
-    let options: Options = parse(options)?;
+    let options: Options = serde_json::from_str(options).map_err(|e| Failure::Message(format!("The export options aren't valid: {e}.")))?;
     let mut call = |command: &str, args: Value| run(command, args).map_err(Failure::Host);
+    let choices = Choices {
+        both_sides: match options.both_sides {
+            SideOption::Stop => BothSides::Stop,
+            SideOption::Top => BothSides::Top,
+            SideOption::Bottom => BothSides::Bottom,
+        },
+        allow_unmakeable: options.allow_unmakeable,
+        thickness: options.thickness,
+    };
 
     // A body in a second copy of its component has a name of its own, "Lid (Box:2)", but only the
     // original can be read.
     let bodies: Bodies = parse(&call("inspect.measure", json!({"names_only": true}))?)?;
     let definitions: HashMap<_, _> = bodies.bodies.into_iter().map(|b| (b.name, b.definition)).collect();
-
-    let known: Vec<_> = options.parts.iter().map(|p| &p.name).filter(|n| definitions.contains_key(*n)).collect();
+    let mut seen = HashSet::new();
+    let picked: Vec<&String> = options.parts.iter().map(|p| &p.name).filter(|n| seen.insert(*n)).collect();
+    let mut problems: Vec<String> = picked.iter().filter(|n| !definitions.contains_key(**n)).map(|n| format!("“{n}” is no longer in the design.")).collect();
+    let known: Vec<&String> = picked.into_iter().filter(|n| definitions.contains_key(*n)).collect();
     let sizes = if known.is_empty() { Sizes { bodies: vec![] } } else { parse(&call("inspect.measure", json!({"bodies": known}))?)? };
 
-    let mut flat: HashMap<String, Option<(FlatPart, f64)>> = HashMap::new();
-    let mut placed: Vec<(String, String)> = vec![];
-    let mut problems: Vec<String> = vec![];
-    for pick in &options.parts {
-        let Some(body) = definitions.get(&pick.name) else {
-            problems.push(format!("“{}” is no longer in the design.", pick.name));
-            continue;
-        };
-        placed.push((pick.name.clone(), body.clone()));
-        if flat.contains_key(body) {
+    let mut drawings: HashMap<&String, Option<Drawing>> = HashMap::new();
+    for name in &known {
+        let body = &definitions[*name];
+        if drawings.contains_key(body) {
             continue;
         }
-        if sizes.bodies.iter().any(|s| s.name == pick.name && s.fewest_triangles() > MAX_TRIANGLES) {
+        drawings.insert(body, None);
+        let size = sizes.bodies.iter().find(|s| s.name == **name);
+
+        let mut circular = None;
+        // An imported mesh has no edges to list, only facets.
+        if size.is_none_or(|s| s.faces(&["mesh"]) == 0.0 && 4.0 * s.faces(&["cylinder", "cone", "sphere", "torus"]) < MAX_CIRCULAR) {
+            let edges: Edges = parse(&call("model.select", json!({"kind": "edge", "body": body, "type": "circle"}))?)?;
+            circular = Some(edges.matches.into_iter().map(|e| e.length).collect::<Vec<f64>>());
+        }
+        // Real meshes run a few percent over this estimate.
+        if size.is_some_and(|s| 1.05 * s.fewest_triangles(circular.as_deref().unwrap_or_default()) > MAX_TRIANGLES) {
             problems.push(format!(
-                "“{}” has more detail than SolidCraft lets a plugin read from one body: about 160 characters of engraved text. Use less engraving on it, or split it into two bodies.",
-                pick.name
+                "“{name}” has more detail than SolidCraft lets a plugin read from one body: about 160 characters of engraved text, or 220 holes. Split it into two bodies or simplify it."
             ));
             continue;
         }
@@ -137,43 +193,37 @@ pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<Strin
             let reply: MeshReply = parse(&call("model.mesh", json!({"body": body, "tolerance": tolerance}))?)?;
             Ok(Mesh { positions: reply.positions, triangles: reply.triangles })
         };
-        let mut mesh = read(COARSE)?;
-        let mut tolerance = best_tolerance(mesh.positions.len(), mesh.triangles.len());
-        if tolerance < 0.8 * COARSE {
+        let mut tolerance = TOLERANCES[0];
+        let mut mesh = read(tolerance)?;
+        // Twice the points along each curve is twice the triangles, or four times on a surface
+        // that curves both ways, with some to spare.
+        let growth = if is_plain_sheet(&mesh) { 2.3 } else { 4.5 };
+        for finer in &TOLERANCES[1..] {
+            if mesh.triangles.len() as f64 * growth > MAX_TRIANGLES {
+                break;
+            }
+            tolerance = *finer;
             mesh = read(tolerance)?;
-        } else {
-            // Not worth reading again.
-            tolerance = COARSE;
         }
-        let part = match flatten(&mesh, tolerance, options.ignore_back) {
-            Ok(part) => Some((part, tolerance)),
-            Err(Problem::NotFlat) => {
-                problems.push(format!("“{}” isn't a flat part.", pick.name));
-                None
+        match flatten(&mesh, tolerance, choices) {
+            Ok(part) => {
+                let curves = Curves { tolerance, circular: circular.as_deref() };
+                drawings.insert(body, Some(Drawing::new(&part, &curves, matches!(options.engraving, Engraving::Outline))));
             }
-            Err(Problem::EngravedOnBothSides) => {
-                problems.push(format!(
-                    "“{}” has recesses on both sides, and a laser reaches only one. Turn on “Ignore recesses on the back” to engrave the side with more.",
-                    pick.name
-                ));
-                None
-            }
-        };
-        flat.insert(body.clone(), part);
+            Err(problem) => problems.push(explain(name, problem, &options)),
+        }
     }
     if !problems.is_empty() {
         return Err(Failure::Message(problems.join(" ")));
     }
 
     let mut items = vec![];
-    for (name, body) in &placed {
-        if let Some(Some((part, tolerance))) = flat.get(body) {
-            for _ in 0..options.copies {
-                items.push(Item { name: name.clone(), part, tolerance: *tolerance });
-            }
+    for name in known {
+        if let Some(Some(drawing)) = drawings.get(&definitions[name]) {
+            items.extend((0..options.copies as usize).map(|_| (name.as_str(), drawing)));
         }
     }
-    Ok(svg(&items, options.gap, matches!(options.engraving, Engraving::Outline)))
+    Ok(svg(&items, options.gap))
 }
 
 #[cfg(test)]
@@ -186,7 +236,8 @@ mod tests {
             log.push(format!("{command} {args}"));
             Ok(match command {
                 "inspect.measure" if args.get("names_only").is_some() => r#"{"bodies":[{"name":"Lid","definition":"Lid"},{"name":"Lid (Box:2)","definition":"Lid"}]}"#.into(),
-                "inspect.measure" => r#"{"bodies":[{"name":"Lid","vertices":8,"faces":6,"face_types":{"plane":6}}]}"#.to_string(),
+                "inspect.measure" => r#"{"bodies":[{"name":"Lid","vertices":8,"face_types":{"plane":6}}]}"#.to_string(),
+                "model.select" => r#"{"matches":[]}"#.into(),
                 _ => json!({
                     "positions": [[0,0,0],[10,0,0],[10,10,0],[0,10,0],[0,0,2],[10,0,2],[10,10,2],[0,10,2]],
                     "triangles": [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]]
@@ -205,7 +256,9 @@ mod tests {
             [
                 r#"inspect.measure {"names_only":true}"#,
                 r#"inspect.measure {"bodies":["Lid","Lid (Box:2)"]}"#,
+                r#"model.select {"body":"Lid","kind":"edge","type":"circle"}"#,
                 r#"model.mesh {"body":"Lid","tolerance":0.1}"#,
+                r#"model.mesh {"body":"Lid","tolerance":0.035}"#,
                 r#"model.mesh {"body":"Lid","tolerance":0.01}"#,
             ]
         );
@@ -222,10 +275,18 @@ mod tests {
     }
 
     #[test]
-    fn detailed_bodies_get_the_finest_tolerance_that_fits() {
-        assert_eq!(best_tolerance(500, 1000), FINE);
-        assert_eq!(best_tolerance(8000, 15900), COARSE);
-        let middle = best_tolerance(3000, 6000);
-        assert!((0.016..0.017).contains(&middle), "{middle}");
+    fn a_body_picked_twice_is_cut_once_and_whole_numbers_may_have_a_point() {
+        let svg = run(json!({"parts": [{"name": "Lid"}, {"name": "Lid"}], "copies": 2.0}), &mut vec![]).unwrap();
+        assert_eq!(svg.matches("class=\"cut\"").count(), 2);
+    }
+
+    #[test]
+    fn detail_is_estimated_close_to_what_solidcraft_makes() {
+        // 210 holes of 4 mm mesh to 15,344 triangles, which fits, and 225 to 16,394, which doesn't.
+        let plate = |holes: f64| {
+            let size = Size { name: String::new(), vertices: 8.0 + 2.0 * holes, face_types: [("plane".into(), 6.0), ("cylinder".into(), holes)].into() };
+            1.05 * size.fewest_triangles(&vec![12.566; 2 * holes as usize])
+        };
+        assert!(plate(210.0) < MAX_TRIANGLES && plate(240.0) > MAX_TRIANGLES, "{} {}", plate(210.0), plate(240.0));
     }
 }

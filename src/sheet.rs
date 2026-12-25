@@ -1,16 +1,57 @@
 //! Arranges flat parts side by side and writes the SVG.
 
-use crate::geometry::{FlatPart, Shape, contour_area};
-use crate::path::{data, number, score};
+use crate::geometry::{FlatPart, P2, Shape, contour_area};
+use crate::path::{Curves, Path, number, trace, undrawn};
 use std::fmt::Write;
 
 /// Blank border, in mm, so no line sits on the edge of the page.
 const MARGIN: f64 = 1.0;
 
-pub struct Item<'a> {
-    pub name: String,
-    pub part: &'a FlatPart,
-    pub tolerance: f64,
+/// One part ready to draw.
+pub struct Drawing {
+    title: String,
+    cuts: Vec<Path>,
+    fills: Vec<Path>,
+    scores: Vec<Path>,
+    low: P2,
+    high: P2,
+}
+
+impl Drawing {
+    /// `outline` engraves along the edges of the recesses instead of filling them.
+    pub fn new(part: &FlatPart, curves: &Curves, outline: bool) -> Self {
+        let mut cut: Vec<_> = contours(&part.cut).collect();
+        // Smallest first, so holes are cut while the part is still held by the sheet.
+        cut.sort_by(|a, b| contour_area(a).abs().total_cmp(&contour_area(b).abs()));
+        let closed = |c: &Vec<P2>| trace(c, true, curves);
+        let cuts: Vec<Path> = cut.iter().map(|c| closed(c)).collect();
+        let (mut fills, mut scores) = (vec![], vec![]);
+        if outline {
+            // Around each recess, then where one floor steps to another inside it. Each line once.
+            let mut drawn = cut;
+            let mut add = |shapes: &[Shape], drawn: &[&Vec<P2>]| {
+                for c in contours(shapes) {
+                    scores.extend(undrawn(c, drawn, curves.tolerance).iter().map(|(points, closed)| trace(points, *closed, curves)));
+                }
+            };
+            add(&part.engrave, &drawn);
+            drawn.extend(contours(&part.engrave));
+            drawn.extend(contours(&part.sloped));
+            for floor in &part.floors {
+                add(floor, &drawn);
+                drawn.extend(contours(floor));
+            }
+        } else {
+            fills = contours(&part.engrave).map(closed).collect();
+        }
+        let (low, high) = cuts.iter().map(Path::bounds).fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), (low, high)| {
+            ([l[0].min(low[0]), l[1].min(low[1])], [h[0].max(high[0]), h[1].max(high[1])])
+        });
+        Drawing { title: format!("{} mm", number((part.thickness * 1e3).round() / 1e3)), cuts, fills, scores, low, high }
+    }
+    fn size(&self) -> (f64, f64) {
+        (self.high[0] - self.low[0], self.high[1] - self.low[1])
+    }
 }
 
 /// The top left corner of each size, in rows that make a roughly square block, and the block's
@@ -50,40 +91,33 @@ fn escape(text: &str) -> String {
         .collect()
 }
 
-/// `outline` engraves along the edges of the recesses instead of filling them.
-pub fn svg(items: &[Item], gap: f64, outline: bool) -> String {
-    let sizes: Vec<_> = items.iter().map(|i| (i.part.width, i.part.height)).collect();
+/// The SVG for parts with their names.
+pub fn svg(items: &[(&str, &Drawing)], gap: f64) -> String {
+    let sizes: Vec<_> = items.iter().map(|(_, d)| d.size()).collect();
     let (places, (width, height)) = arrange(&sizes, gap);
     let (w, h) = (number(width + 2.0 * MARGIN), number(height + 2.0 * MARGIN));
     let mut out = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"0 0 {w} {h}\">\n"
     );
-    for (item, (x, y)) in items.iter().zip(places) {
-        let part = item.part;
-        let to_page = |p: [f64; 2]| [MARGIN + x + p[0], MARGIN + y + part.height - p[1]];
-        writeln!(out, "<g>\n<title>{} ({} mm)</title>", escape(&item.name), number((part.thickness * 1e3).round() / 1e3)).unwrap();
-        let mut cuts: Vec<_> = contours(&part.cut).collect();
-        if outline {
-            let d: String = contours(&part.engrave).map(|c| score(c, &cuts, item.tolerance, &to_page)).collect();
-            if !d.is_empty() {
-                writeln!(out, "<path class=\"score\" fill=\"none\" stroke=\"#0000ff\" stroke-width=\"0.1\" d=\"{d}\"/>").unwrap();
-            }
-        } else if !part.engrave.is_empty() {
-            let d: String = contours(&part.engrave).map(|c| data(c, item.tolerance, &to_page)).collect();
-            writeln!(out, "<path class=\"engrave\" fill=\"#000000\" fill-rule=\"evenodd\" stroke=\"none\" d=\"{d}\"/>").unwrap();
+    for ((name, part), (x, y)) in items.iter().zip(places) {
+        let to_page = |p: P2| [MARGIN + x + p[0] - part.low[0], MARGIN + y + part.high[1] - p[1]];
+        let data = |paths: &[Path]| paths.iter().map(|p| p.data(&to_page)).collect::<String>();
+        writeln!(out, "<g>\n<title>{} ({})</title>", escape(name), part.title).unwrap();
+        if !part.fills.is_empty() {
+            writeln!(out, "<path class=\"engrave\" fill=\"#000000\" fill-rule=\"evenodd\" stroke=\"none\" d=\"{}\"/>", data(&part.fills)).unwrap();
         }
-        // Smallest first, so holes are cut while the part is still held by the sheet.
-        cuts.sort_by(|a, b| contour_area(a).abs().total_cmp(&contour_area(b).abs()));
-        for c in cuts {
-            let d = data(c, item.tolerance, &to_page);
-            writeln!(out, "<path class=\"cut\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"0.1\" d=\"{d}\"/>").unwrap();
+        if !part.scores.is_empty() {
+            writeln!(out, "<path class=\"score\" fill=\"none\" stroke=\"#0000ff\" stroke-width=\"0.1\" d=\"{}\"/>", data(&part.scores)).unwrap();
+        }
+        for cut in &part.cuts {
+            writeln!(out, "<path class=\"cut\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"0.1\" d=\"{}\"/>", cut.data(&to_page)).unwrap();
         }
         out += "</g>\n";
     }
     out + "</svg>\n"
 }
 
-fn contours(shapes: &[Shape]) -> impl Iterator<Item = &Vec<[f64; 2]>> {
+fn contours(shapes: &[Shape]) -> impl Iterator<Item = &Vec<P2>> {
     shapes.iter().flatten().filter(|c| c.len() >= 3)
 }
 

@@ -13,15 +13,26 @@ It reads the solid, not its sketches, so mirrors, patterns, fillets and chamfers
   Where a recess meets a cut, that stretch is left out. Text comes out as hollow letters.
 - **To engrave**, recess it into the part: sketch text or artwork on a face, then **Emboss** with
   mode deboss, about 0.2 mm deep. The depth only marks it; the laser's settings decide the real one.
-- Any flat recess counts as engraving, including a counterbore. Chamfers and rounded edges don't:
-  they are cut square at the part's widest outline.
+- Any recess counts as engraving, including a counterbore, a V-groove or a dish. Chamfers, rounded
+  edges and countersinks don't: they are cut square at the part's widest outline. The test is where
+  the slope leads. Down and off the part, over an edge or into a hole, is a bevel, so a dish that
+  breaks through an edge isn't engraved.
 - Parts are placed engraved side up in a simple block. Part names and thicknesses are in the SVG.
 
 ## Limits
 
-- A part with recesses on both sides is refused, unless **Ignore recesses on the back** is on.
-- SolidCraft limits how much of a body a plugin can read: about 160 characters of engraved text.
-  Close to that limit, curves other than arcs can be up to 0.1 mm off instead of 0.01 mm.
+The export stops, names the part and writes nothing when it would have to guess or leave something
+out. These have an option:
+
+- **Recesses on both sides**: choose which side to engrave.
+- **Sheet thickness**: needed when a part could lie more than one way, such as a 10 x 12 mm bar.
+- **Allow what a laser can't make**: raised details, holes in the edges, angled holes, hollows and
+  recesses over 3 mm that go most of the way through. It exports what shows from above.
+
+Other limits:
+
+- SolidCraft limits how much of a body a plugin can read: about 160 characters of engraved text, or
+  220 holes. Close to that limit, curves other than arcs can be up to 0.1 mm off instead of 0.01 mm.
 - The dialog picks bodies, not components.
 
 ## Develop
