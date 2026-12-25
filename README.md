@@ -44,14 +44,20 @@ Other limits:
 
 ## Develop
 
-Needs `brew install rustup wasm-tools`, `rustup default stable` and
-`rustup target add wasm32-unknown-unknown`.
+Needs `brew install rustup wasm-tools`. `rust-toolchain.toml` pins the compiler.
 
     ./build.sh     # makes dist/flatpack.zip
     cargo test     # needs SolidCraft installed; tests the zip, so build first
 
 `src/geometry.rs` flattens a mesh, `src/path.rs` restores arcs, `src/sheet.rs` lays out and writes
 the SVG, and `src/export.rs` reads the design. `wit/plugin.wit` is SolidCraft 0.68.0's.
+
+### Releases
+
+Pull requests are rebased onto `main`, and each merge makes at most one release, sized by its largest
+change. `fix:`, `perf:` and `revert:` commits are a patch, `feat:` is a minor version, and `!`, as in
+`feat!:`, is a major one. Other types release nothing. Only the first line of a commit counts, not a
+`BREAKING CHANGE:` footer. The version lives in the git tag, so there is no version number to edit.
 
 ## License
 
