@@ -1,12 +1,19 @@
-# Laser SVG
+# Flatpack
 
 A SolidCraft plugin that lays finished parts flat and exports a real-size SVG for a laser cutter.
 It reads the solid, not its sketches, so mirrors, patterns, fillets and chamfers all count.
 
+## Install
+
+In SolidCraft 0.68 or later on the desktop, open **Preferences > Plugins > Install from URL…** and enter
+`sethvoltz/solidcraft-flatpack-laser`. New versions are offered in the same place.
+
+Flatpack isn't related to Flatpak, the Linux app format.
+
 ## Use
 
 1. Select the bodies to cut.
-2. **File > Export > Export Laser SVG (.svg)…**, set the gap and copies, and save.
+2. **File > Export > Export Flatpack Laser SVG (.svg)…**, set the gap and copies, and save.
 
 - **Red lines** are cuts, at zero kerf. **Black fills** are engraving.
 - Set **Engraving** to **Outlines** to trace the edges of recesses in **blue** instead of filling them.
@@ -40,8 +47,12 @@ Other limits:
 Needs `brew install rustup wasm-tools`, `rustup default stable` and
 `rustup target add wasm32-unknown-unknown`.
 
-    ./build.sh     # makes dist/laser-svg.zip
+    ./build.sh     # makes dist/flatpack.zip
     cargo test     # needs SolidCraft installed; tests the zip, so build first
 
 `src/geometry.rs` flattens a mesh, `src/path.rs` restores arcs, `src/sheet.rs` lays out and writes
 the SVG, and `src/export.rs` reads the design. `wit/plugin.wit` is SolidCraft 0.68.0's.
+
+## License
+
+[MIT](LICENSE), except `wit/plugin.wit`, which comes from SolidCraft and is Apache-2.0.

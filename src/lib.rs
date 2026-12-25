@@ -1,4 +1,4 @@
-//! Laser SVG: a SolidCraft exporter that lays finished parts flat for a laser cutter.
+//! Flatpack: a SolidCraft exporter that lays finished parts flat for a laser cutter.
 
 pub mod export;
 pub mod geometry;
@@ -12,9 +12,9 @@ mod plugin {
     wit_bindgen::generate!({ path: "wit", world: "exporter-plugin" });
     use craft::plugin::{commands, types::PluginError};
 
-    struct LaserSvg;
+    struct Flatpack;
 
-    impl exports::craft::plugin::formats_provider::Guest for LaserSvg {
+    impl exports::craft::plugin::formats_provider::Guest for Flatpack {
         fn export_file(_slot: String, options: String) -> Result<Vec<u8>, PluginError> {
             match export(&options, &mut |command, args| commands::run(command, &args.to_string())) {
                 Ok(svg) => Ok(svg.into_bytes()),
@@ -24,5 +24,5 @@ mod plugin {
         }
     }
 
-    export!(LaserSvg);
+    export!(Flatpack);
 }

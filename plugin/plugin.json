@@ -1,18 +1,20 @@
 {
-  "id": "laser-svg",
-  "name": "Laser SVG",
-  "version": "0.3.0",
+  "id": "flatpack",
+  "name": "Flatpack",
+  "version": "0.4.0",
   "description": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
+  "updates": {"github": "sethvoltz/solidcraft-flatpack-laser"},
+  "min_host_version": "0.68.0",
   "capabilities": ["formats@0.2"],
   "runtime": {
-    "module": "laser-svg.wasm",
+    "module": "flatpack.wasm",
     "commands": ["inspect.measure", "model.mesh", "model.select"],
     "entries": [
       {
         "name": "svg",
         "kind": "exporter",
         "extensions": ["svg"],
-        "label": "Laser SVG",
+        "label": "Flatpack Laser SVG",
         "input_schema": {
           "type": "object",
           "required": ["parts"],

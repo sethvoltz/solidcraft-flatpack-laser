@@ -1,5 +1,5 @@
 //! Builds designs with the installed SolidCraft, exports them with the packaged plugin and
-//! measures the SVG. Run ./build.sh first: these test dist/laser-svg.zip.
+//! measures the SVG. Run ./build.sh first: these test dist/flatpack.zip.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -26,9 +26,9 @@ fn plugins() -> &'static str {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.to_str().unwrap().to_owned();
-        let zip = Path::new(env!("CARGO_MANIFEST_DIR")).join("dist/laser-svg.zip");
+        let zip = Path::new(env!("CARGO_MANIFEST_DIR")).join("dist/flatpack.zip");
         let params = json!({"path": zip, "replace": true, "approve": {}}).to_string();
-        cli(&["--keep-plugin-approvals", "--plugins-dir", &dir, "exec", "plugin.install", &params]).expect("dist/laser-svg.zip installs");
+        cli(&["--keep-plugin-approvals", "--plugins-dir", &dir, "exec", "plugin.install", &params]).expect("dist/flatpack.zip installs");
         dir
     })
 }
@@ -50,7 +50,7 @@ fn export(test: &str, commands: Value, parts: &[&str], options: Value) -> Result
 fn export_design(test: &str, design: &str, parts: &[&str], mut options: Value) -> Result<Vec<Part>, String> {
     let svg = file(test, "svg");
     options["parts"] = parts.iter().map(|p| json!({"type": "body", "name": p})).collect();
-    let params = json!({"path": svg, "format": "laser-svg.svg", "options": options}).to_string();
+    let params = json!({"path": svg, "format": "flatpack.svg", "options": options}).to_string();
     match cli(&["--keep-plugin-approvals", "--plugins-dir", plugins(), "exec", "--in", design, "file.export", &params]) {
         Ok(_) => Ok(read(&std::fs::read_to_string(&svg).unwrap())),
         Err(error) => {
