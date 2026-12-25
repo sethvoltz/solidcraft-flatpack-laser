@@ -1,7 +1,7 @@
 {
   "id": "flatpack",
   "name": "Flatpack",
-  "version": "0.4.0",
+  "version": "0.0.0",
   "description": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
   "updates": {"github": "sethvoltz/solidcraft-flatpack-laser"},
   "min_host_version": "0.68.0",
