@@ -27,9 +27,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     env:
-      WASM_TOOLS: 1.264.0
+      WASM_TOOLS: v1.264.0 # bytecodealliance/wasm-tools
       WASM_TOOLS_SHA256: cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1
-      SOLIDCRAFT: 0.72.1
+      SOLIDCRAFT: v0.72.1 # tangency-labs/solidcraft
       SOLIDCRAFT_SHA256: 5cace02ad42e17761d5a9111e1ec370e5512869c93028df7b321486f4b918930
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +53,7 @@ jobs:
           tag=$(gh release view -R tangency-labs/solidcraft --json tagName -q .tagName)
           digest=$(gh release view "$tag" -R tangency-labs/solidcraft --json assets \
             -q ".assets[] | select(.name == \"solidcraft-cli-${tag#v}-linux-x86_64.tar.gz\") | .digest")
-          echo "SOLIDCRAFT=${tag#v}" >> "$GITHUB_ENV"
+          echo "SOLIDCRAFT=$tag" >> "$GITHUB_ENV"
           echo "SOLIDCRAFT_SHA256=${digest#sha256:}" >> "$GITHUB_ENV"
 
       - name: Install tools
@@ -63,10 +63,10 @@ jobs:
             echo "$2  $RUNNER_TEMP/tool.tar.gz" | sha256sum --check --strict
             tar -xzf "$RUNNER_TEMP/tool.tar.gz" -C "$RUNNER_TEMP"
           }
-          fetch "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS/wasm-tools-$WASM_TOOLS-x86_64-linux.tar.gz" "$WASM_TOOLS_SHA256"
-          fetch "https://github.com/tangency-labs/solidcraft/releases/download/v$SOLIDCRAFT/solidcraft-cli-$SOLIDCRAFT-linux-x86_64.tar.gz" "$SOLIDCRAFT_SHA256"
-          echo "$RUNNER_TEMP/wasm-tools-$WASM_TOOLS-x86_64-linux" >> "$GITHUB_PATH"
-          echo "SOLIDCRAFT_CLI=$RUNNER_TEMP/solidcraft-cli-$SOLIDCRAFT-linux-x86_64/solidcraft-cli" >> "$GITHUB_ENV"
+          fetch "https://github.com/bytecodealliance/wasm-tools/releases/download/$WASM_TOOLS/wasm-tools-${WASM_TOOLS#v}-x86_64-linux.tar.gz" "$WASM_TOOLS_SHA256"
+          fetch "https://github.com/tangency-labs/solidcraft/releases/download/$SOLIDCRAFT/solidcraft-cli-${SOLIDCRAFT#v}-linux-x86_64.tar.gz" "$SOLIDCRAFT_SHA256"
+          echo "$RUNNER_TEMP/wasm-tools-${WASM_TOOLS#v}-x86_64-linux" >> "$GITHUB_PATH"
+          echo "SOLIDCRAFT_CLI=$RUNNER_TEMP/solidcraft-cli-${SOLIDCRAFT#v}-linux-x86_64/solidcraft-cli" >> "$GITHUB_ENV"
           rustup toolchain install
 
       - name: Work out the version
