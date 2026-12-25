@@ -1,7 +1,7 @@
 //! Arranges flat parts side by side and writes the SVG.
 
 use crate::geometry::{FlatPart, Shape, contour_area};
-use crate::path::{data, number};
+use crate::path::{data, number, score};
 use std::fmt::Write;
 
 /// Blank border, in mm, so no line sits on the edge of the page.
@@ -50,7 +50,8 @@ fn escape(text: &str) -> String {
         .collect()
 }
 
-pub fn svg(items: &[Item], gap: f64) -> String {
+/// `outline` engraves along the edges of the recesses instead of filling them.
+pub fn svg(items: &[Item], gap: f64, outline: bool) -> String {
     let sizes: Vec<_> = items.iter().map(|i| (i.part.width, i.part.height)).collect();
     let (places, (width, height)) = arrange(&sizes, gap);
     let (w, h) = (number(width + 2.0 * MARGIN), number(height + 2.0 * MARGIN));
@@ -61,12 +62,17 @@ pub fn svg(items: &[Item], gap: f64) -> String {
         let part = item.part;
         let to_page = |p: [f64; 2]| [MARGIN + x + p[0], MARGIN + y + part.height - p[1]];
         writeln!(out, "<g>\n<title>{} ({} mm)</title>", escape(&item.name), number((part.thickness * 1e3).round() / 1e3)).unwrap();
-        if !part.engrave.is_empty() {
+        let mut cuts: Vec<_> = contours(&part.cut).collect();
+        if outline {
+            let d: String = contours(&part.engrave).map(|c| score(c, &cuts, item.tolerance, &to_page)).collect();
+            if !d.is_empty() {
+                writeln!(out, "<path class=\"score\" fill=\"none\" stroke=\"#0000ff\" stroke-width=\"0.1\" d=\"{d}\"/>").unwrap();
+            }
+        } else if !part.engrave.is_empty() {
             let d: String = contours(&part.engrave).map(|c| data(c, item.tolerance, &to_page)).collect();
             writeln!(out, "<path class=\"engrave\" fill=\"#000000\" fill-rule=\"evenodd\" stroke=\"none\" d=\"{d}\"/>").unwrap();
         }
         // Smallest first, so holes are cut while the part is still held by the sheet.
-        let mut cuts: Vec<_> = contours(&part.cut).collect();
         cuts.sort_by(|a, b| contour_area(a).abs().total_cmp(&contour_area(b).abs()));
         for c in cuts {
             let d = data(c, item.tolerance, &to_page);

@@ -1,7 +1,7 @@
 {
   "id": "laser-svg",
   "name": "Laser SVG",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
   "capabilities": ["formats@0.2"],
   "runtime": {
@@ -39,6 +39,16 @@
               "default": 1,
               "minimum": 1,
               "maximum": 100
+            },
+            "engraving": {
+              "type": "string",
+              "title": "Engraving",
+              "description": "Fill recesses, or only trace their edges",
+              "default": "fill",
+              "oneOf": [
+                {"const": "fill", "title": "Filled (black)"},
+                {"const": "outline", "title": "Outlines (blue)"}
+              ]
             },
             "ignore_back": {
               "type": "boolean",

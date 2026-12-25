@@ -62,6 +62,7 @@ struct Part {
     title: String,
     cuts: Vec<Contour>,
     engraving: Vec<Contour>,
+    scores: Vec<Contour>,
 }
 
 impl Contour {
@@ -104,10 +105,10 @@ fn read(svg: &str) -> Vec<Part> {
     let mut parts: Vec<Part> = vec![];
     for line in svg.lines() {
         if let Some(title) = line.strip_prefix("<title>") {
-            parts.push(Part { title: title.trim_end_matches("</title>").into(), cuts: vec![], engraving: vec![] });
+            parts.push(Part { title: title.trim_end_matches("</title>").into(), cuts: vec![], engraving: vec![], scores: vec![] });
         }
         let Some(d) = attribute(line, "d") else { continue };
-        let contours: Vec<Contour> = d.split_terminator('Z').map(contour).collect();
+        let contours: Vec<Contour> = d.split('M').skip(1).map(|c| contour(&format!("M{}", c.trim_end_matches('Z')))).collect();
         for p in contours.iter().flat_map(|c| &c.points) {
             assert!((0..2).all(|k| p[k] >= 0.99 && p[k] <= page[k] - 0.99), "{p:?} is off the page");
         }
@@ -120,6 +121,10 @@ fn read(svg: &str) -> Vec<Part> {
             "engrave" => {
                 assert_eq!((attribute(line, "fill").unwrap(), attribute(line, "stroke").unwrap()), ("#000000".into(), "none".into()));
                 part.engraving.extend(contours);
+            }
+            "score" => {
+                assert_eq!((attribute(line, "fill").unwrap(), attribute(line, "stroke").unwrap()), ("none".into(), "#0000ff".into()));
+                part.scores.extend(contours);
             }
             other => panic!("unknown class {other}"),
         }
@@ -285,6 +290,31 @@ fn a_curved_recess_and_a_rounded_pocket_are_engraved_to_their_rims() {
     near(plate.inside(dimple), [16.0, 21.0, 8.0, 8.0]);
     let rounded = plate.engraving.iter().find(|c| c.radii.is_empty()).unwrap();
     near(plate.inside(rounded), [49.5, 14.5, 21.0, 21.0]);
+}
+
+#[test]
+fn outlined_engraving_traces_recesses_but_never_a_cut_line() {
+    let parts = export(
+        "outline",
+        json!([
+            cube("Plate", [0.0, 0.0, 0.0], [80.0, 50.0, 6.0]),
+            pocket("Plate", [30.0, 5.0, 5.0], [20.0, 10.0, 5.0]),
+            hole("Plate", [60.0, 35.0, -1.0], UP, 3.0, 10.0),
+            hole("Plate", [60.0, 35.0, 4.0], UP, 6.0, 10.0),
+            pocket("Plate", [-1.0, -1.0, 5.0], [6.0, 60.0, 5.0]),
+        ]),
+        &["Plate"],
+        json!({"engraving": "outline"}),
+    )
+    .unwrap();
+    let plate = &parts[0];
+    assert_eq!((plate.cuts.len(), plate.engraving.len(), plate.scores.len()), (2, 0, 3));
+    assert!(plate.cuts[0].is_circle(3.0));
+    // The counterbore's rim, without the through hole inside it.
+    near(plate.inside(plate.scores.iter().find(|c| c.is_circle(6.0)).unwrap()), [54.0, 9.0, 12.0, 12.0]);
+    // The step along the left edge, as the one line across the part.
+    near(plate.inside(plate.scores.iter().find(|c| c.lines == 1).unwrap()), [5.0, 0.0, 0.0, 50.0]);
+    near(plate.inside(plate.scores.iter().find(|c| c.lines == 4).unwrap()), [30.0, 35.0, 20.0, 10.0]);
 }
 
 #[test]

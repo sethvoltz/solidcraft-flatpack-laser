@@ -9,6 +9,8 @@ It reads the solid, not its sketches, so mirrors, patterns, fillets and chamfers
 2. **File > Export > Export Laser SVG (.svg)…**, set the gap and copies, and save.
 
 - **Red lines** are cuts, at zero kerf. **Black fills** are engraving.
+- Set **Engraving** to **Outlines** to trace the edges of recesses in **blue** instead of filling them.
+  Where a recess meets a cut, that stretch is left out. Text comes out as hollow letters.
 - **To engrave**, recess it into the part: sketch text or artwork on a face, then **Emboss** with
   mode deboss, about 0.2 mm deep. The depth only marks it; the laser's settings decide the real one.
 - Any flat recess counts as engraving, including a counterbore. Chamfers and rounded edges don't:

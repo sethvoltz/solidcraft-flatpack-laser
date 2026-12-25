@@ -1,6 +1,6 @@
 //! Writes contours as SVG paths, putting back the arcs the mesh broke into short lines.
 
-use crate::geometry::P2;
+use crate::geometry::{P2, from_line};
 use std::fmt::Write;
 
 /// A mesh point this close to a circle is on it, in mm.
@@ -135,6 +135,54 @@ pub fn data(contour: &[P2], tolerance: f64, to_page: &dyn Fn(P2) -> P2) -> Strin
     out + "Z"
 }
 
+/// Path data for a contour as a line to follow, without the stretches that run along a cut, which
+/// would burn the same line twice. Empty when all of it does.
+pub fn score(contour: &[P2], cuts: &[&Vec<P2>], tolerance: f64, to_page: &dyn Fn(P2) -> P2) -> String {
+    let (start, segments) = trace(contour, tolerance);
+    let is_cut = |p: P2| cuts.iter().any(|c| (0..c.len()).any(|i| from_line(p, c[i], c[(i + 1) % c.len()]) < 2.0 * tolerance));
+    let mut from = start;
+    let mut kept = vec![];
+    for segment in segments {
+        let (to, middle) = match &segment {
+            Segment::Line(p) => (*p, [(from[0] + p[0]) / 2.0, (from[1] + p[1]) / 2.0]),
+            Segment::Arc(p, c, anticlockwise) => {
+                let angle = |q: P2| (q[1] - c[1]).atan2(q[0] - c[0]);
+                let full = std::f64::consts::TAU;
+                let turn = if *anticlockwise { (angle(*p) - angle(from)).rem_euclid(full) } else { -(angle(from) - angle(*p)).rem_euclid(full) };
+                let (t, r) = (angle(from) + turn / 2.0, (p[0] - c[0]).hypot(p[1] - c[1]));
+                (*p, [c[0] + r * t.cos(), c[1] + r * t.sin()])
+            }
+        };
+        if !(is_cut(from) && is_cut(middle) && is_cut(to)) {
+            kept.push((from, segment));
+        }
+        from = to;
+    }
+    let point = |p: P2| {
+        let [x, y] = to_page(p);
+        format!("{} {}", number(x), number(y))
+    };
+    let mut out = String::new();
+    let mut pen = None;
+    for (from, segment) in &kept {
+        if pen != Some(*from) {
+            write!(out, "M{}", point(*from)).unwrap();
+        }
+        pen = Some(match segment {
+            Segment::Line(p) => {
+                write!(out, "L{}", point(*p)).unwrap();
+                *p
+            }
+            Segment::Arc(p, c, anticlockwise) => {
+                let r = number((p[0] - c[0]).hypot(p[1] - c[1]));
+                write!(out, "A{r} {r} 0 0 {} {}", u8::from(!anticlockwise), point(*p)).unwrap();
+                *p
+            }
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +231,17 @@ mod tests {
         assert_eq!(data(&points, 0.01, &plain), "M7 5A2 2 0 0 0 3 5A2 2 0 0 0 7 5Z");
         points.reverse();
         assert_eq!(data(&points, 0.01, &plain), "M7 5A2 2 0 0 1 3 5A2 2 0 0 1 7 5Z");
+    }
+
+    #[test]
+    fn a_score_line_leaves_out_what_a_cut_already_follows() {
+        let part = vec![[0.0, 0.0], [50.0, 0.0], [50.0, 30.0], [0.0, 30.0]];
+        // A step along the left edge: only its inner side is scored.
+        let step = [[0.0, 0.0], [5.0, 0.0], [5.0, 30.0], [0.0, 30.0]];
+        assert_eq!(score(&step, &[&part], 0.01, &plain), "M5 0L5 30");
+        assert_eq!(score(&part, &[&part], 0.01, &plain), "");
+        let inside = [[10.0, 10.0], [20.0, 10.0], [20.0, 20.0]];
+        assert_eq!(score(&inside, &[&part], 0.01, &plain), "M10 10L20 10L20 20L10 10");
     }
 
     #[test]

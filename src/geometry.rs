@@ -280,7 +280,7 @@ fn through_points(contour: &[P2], wall: &[P2], tolerance: f64) -> Contour {
 }
 
 /// The distance from a point to the segment between two others.
-fn from_line(p: P2, a: P2, b: P2) -> f64 {
+pub fn from_line(p: P2, a: P2, b: P2) -> f64 {
     let d = [b[0] - a[0], b[1] - a[1]];
     let squared = d[0] * d[0] + d[1] * d[1];
     let t = if squared > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / squared).clamp(0.0, 1.0) } else { 0.0 };

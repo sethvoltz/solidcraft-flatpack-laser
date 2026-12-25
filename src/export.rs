@@ -31,7 +31,16 @@ struct Options {
     #[serde(default = "one")]
     copies: usize,
     #[serde(default)]
+    engraving: Engraving,
+    #[serde(default)]
     ignore_back: bool,
+}
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum Engraving {
+    #[default]
+    Fill,
+    Outline,
 }
 fn five() -> f64 {
     5.0
@@ -164,7 +173,7 @@ pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<Strin
             }
         }
     }
-    Ok(svg(&items, options.gap))
+    Ok(svg(&items, options.gap, matches!(options.engraving, Engraving::Outline)))
 }
 
 #[cfg(test)]
