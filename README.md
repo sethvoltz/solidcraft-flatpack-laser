@@ -8,6 +8,10 @@ It reads the solid, not its sketches, so mirrors, patterns, fillets and chamfers
 In SolidCraft 0.68 or later on the desktop, open **Preferences > Plugins > Install from URL…** and enter
 `sethvoltz/solidcraft-flatpack-laser`. New versions are offered in the same place.
 
+GitHub signs a record of how each release from 1.0.0 on was built. To check a zip you downloaded:
+
+    gh attestation verify flatpack.zip -R sethvoltz/solidcraft-flatpack-laser
+
 Flatpack isn't related to Flatpak, the Linux app format.
 
 ## Use
@@ -58,6 +62,9 @@ Pull requests are rebased onto `main`, and each merge makes at most one release,
 change. `fix:`, `perf:` and `revert:` commits are a patch, `feat:` is a minor version, and `!`, as in
 `feat!:`, is a major one. Other types release nothing. Only the first line of a commit counts, not a
 `BREAKING CHANGE:` footer. The version lives in the git tag, so there is no version number to edit.
+
+A change that could break someone's workflow, such as different line colors or a renamed option,
+needs a `!`.
 
 ## License
 
