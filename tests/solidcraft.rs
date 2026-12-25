@@ -525,16 +525,14 @@ fn fine_grooves_and_polygons_survive_on_a_part_full_of_holes() {
 }
 
 #[test]
-fn a_bar_that_could_lie_two_ways_asks_for_the_sheet_thickness() {
-    let design = || json!([cube("Bar", [0.0, 0.0, 0.0], [100.0, 10.0, 12.0]), hole("Bar", [20.0, 5.0, -1.0], UP, 2.5, 20.0)]);
-    let error = refused("bar", design(), &["Bar"]);
-    assert!(error.contains("“Bar” could lie two ways, 10 or 12 mm thick. Set Sheet thickness to choose."), "{error}");
-    let parts = export("bar_12", design(), &["Bar"], json!({"thickness": 12})).unwrap();
+fn a_bar_lies_on_its_thinnest_side_unless_only_another_way_keeps_its_hole() {
+    let bar = cube("Bar", [0.0, 0.0, 0.0], [100.0, 10.0, 12.0]);
+    let parts = export("bar_plain", json!([bar]), &["Bar"], json!({})).unwrap();
+    assert_eq!((parts[0].title.as_str(), parts[0].cuts.len()), ("Bar (10 mm)", 1));
+    let parts = export("bar_hole", json!([bar, hole("Bar", [20.0, 5.0, -1.0], UP, 2.5, 20.0)]), &["Bar"], json!({})).unwrap();
     assert_eq!((parts[0].title.as_str(), parts[0].cuts.len()), ("Bar (12 mm)", 2));
     assert!(parts[0].cuts[0].is_circle(2.5));
     near(parts[0].inside(parts[0].outline()), [0.0, 0.0, 100.0, 10.0]);
-    let error = export("bar_9", design(), &["Bar"], json!({"thickness": 9})).err().unwrap();
-    assert!(error.contains("“Bar” isn't 9 mm thick any way it can lie flat."), "{error}");
 }
 
 #[test]

@@ -49,8 +49,6 @@ pub struct Choices {
     pub both_sides: BothSides,
     /// Leave out what a laser can't make, where the default is to stop.
     pub allow_unmakeable: bool,
-    /// The sheet's thickness, for a part that could lie more than one way.
-    pub thickness: Option<f64>,
 }
 
 /// A part laid flat, engraved side up, with y up.
@@ -68,9 +66,6 @@ pub struct FlatPart {
 #[derive(Debug, PartialEq)]
 pub enum Problem {
     NotFlat,
-    /// It could be cut from sheets of either thickness.
-    TwoWays(f64, f64),
-    WrongThickness,
     EngravedOnBothSides,
     /// Something hidden from both sides: a hole in the edge, an angled hole, an undercut, a cavity.
     Hidden,
@@ -185,23 +180,15 @@ pub fn flatten(mesh: &Mesh, tolerance: f64, choices: Choices) -> Result<FlatPart
     ways.sort_by(|a, b| a.0.total_cmp(&b.0));
 
     let mut lies = ways.iter().map(|(_, n)| Lying::new(mesh, &facets, *n, tolerance)).filter(Lying::is_flat);
-    let lying = match choices.thickness {
-        Some(t) => {
-            let mut any = false;
-            lies.inspect(|_| any = true).find(|l| (l.thickness - t).abs() < 0.05).ok_or(Problem::WrongThickness).map_err(|e| if any { e } else { Problem::NotFlat })?
+    let mut lying = lies.next().ok_or(Problem::NotFlat)?;
+    // Something would be lost this way. If nothing would be another way, it is meant to lie that
+    // way: a narrow bar, say, is not always thinnest through the sheet.
+    if !lying.is_exact(tolerance) {
+        let limit = OTHER_WAY * lying.thickness;
+        if let Some(other) = lies.take_while(|l| l.thickness <= limit).find(|l| l.is_exact(tolerance)) {
+            lying = other;
         }
-        None => {
-            let first = lies.next().ok_or(Problem::NotFlat)?;
-            // Something would be lost this way. If nothing would be another way, it may well be
-            // meant to lie that way: a narrow bar, say, is not always thinnest through the sheet.
-            if !first.is_exact(tolerance)
-                && let Some(other) = lies.take_while(|l| l.thickness <= OTHER_WAY * first.thickness).find(|l| l.is_exact(tolerance))
-            {
-                return Err(Problem::TwoWays(first.thickness, other.thickness));
-            }
-            first
-        }
-    };
+    }
 
     if !choices.allow_unmakeable {
         if lying.hidden {
