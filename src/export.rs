@@ -2,6 +2,8 @@
 
 use crate::geometry::{BothSides, Choices, Mesh, Problem, flatten, is_plain_sheet};
 use crate::path::{Curves, number};
+use crate::record::{Design, Parameters, Record};
+use crate::sets::{Components, Sets, Shown};
 use crate::sheet::{Drawing, svg};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -27,6 +29,10 @@ pub enum Failure<E> {
 
 #[derive(Deserialize)]
 struct Options {
+    /// The named selection to export, or empty for the bodies in `parts`.
+    #[serde(default)]
+    set: String,
+    #[serde(default)]
     parts: Vec<Pick>,
     #[serde(default = "five")]
     gap: f64,
@@ -39,6 +45,8 @@ struct Options {
     both_sides: SideOption,
     #[serde(default)]
     allow_unmakeable: bool,
+    #[serde(default = "yes")]
+    label: bool,
 }
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -60,6 +68,9 @@ fn five() -> f64 {
 }
 fn one() -> f64 {
     1.0
+}
+fn yes() -> bool {
+    true
 }
 #[derive(Deserialize)]
 struct Pick {
@@ -141,7 +152,14 @@ fn round(v: f64) -> String {
     number((v * 100.0).round() / 100.0)
 }
 
-pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<String, E>) -> Result<String, Failure<E>> {
+/// The export dialog's changes to its own fields.
+pub fn dialog<E>(run: &mut dyn FnMut(&str, Value) -> Result<String, E>) -> Result<String, Failure<E>> {
+    let sets: Sets = parse(&run("named_selection.list", json!({})).map_err(Failure::Host)?)?;
+    Ok(sets.choices().to_string())
+}
+
+/// `now` is in seconds since 1970, or 0 if it isn't known.
+pub fn export<E>(options: &str, now: u64, run: &mut dyn FnMut(&str, Value) -> Result<String, E>) -> Result<String, Failure<E>> {
     let options: Options = serde_json::from_str(options).map_err(|e| Failure::Message(format!("The export options aren't valid: {e}.")))?;
     let mut call = |command: &str, args: Value| run(command, args).map_err(Failure::Host);
     let choices = Choices {
@@ -153,12 +171,26 @@ pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<Strin
         allow_unmakeable: options.allow_unmakeable,
     };
 
+    let picks: Vec<String> = if options.set.is_empty() {
+        options.parts.into_iter().map(|p| p.name).collect()
+    } else {
+        #[derive(Deserialize)]
+        struct Inspected {
+            bodies: Vec<Shown>,
+        }
+        let sets: Sets = parse(&call("named_selection.list", json!({}))?)?;
+        let inspected: Inspected = parse(&call("document.inspect", json!({"timeline": false, "sketches": false}))?)?;
+        let components: Option<Components> =
+            if sets.has_components(&options.set) { Some(parse(&call("component.list", json!({"compact": true, "bodies": true}))?)?) } else { None };
+        sets.parts(&options.set, &inspected.bodies, components.as_ref()).map_err(Failure::Message)?
+    };
+
     // A body in a second copy of its component has a name of its own, "Lid (Box:2)", but only the
     // original can be read.
     let bodies: Bodies = parse(&call("inspect.measure", json!({"names_only": true}))?)?;
     let definitions: HashMap<_, _> = bodies.bodies.into_iter().map(|b| (b.name, b.definition)).collect();
     let mut seen = HashSet::new();
-    let picked: Vec<&String> = options.parts.iter().map(|p| &p.name).filter(|n| seen.insert(*n)).collect();
+    let picked: Vec<&String> = picks.iter().filter(|n| seen.insert(*n)).collect();
     let mut problems: Vec<String> = picked.iter().filter(|n| !definitions.contains_key(**n)).map(|n| format!("“{n}” is no longer in the design.")).collect();
     let known: Vec<&String> = picked.into_iter().filter(|n| definitions.contains_key(*n)).collect();
     let sizes = if known.is_empty() { Sizes { bodies: vec![] } } else { parse(&call("inspect.measure", json!({"bodies": known}))?)? };
@@ -219,7 +251,9 @@ pub fn export<E>(options: &str, run: &mut dyn FnMut(&str, Value) -> Result<Strin
             items.extend((0..options.copies as usize).map(|_| (name.as_str(), drawing)));
         }
     }
-    Ok(svg(&items, options.gap))
+    let design: Design = parse(&call("document.inspect", json!({"timeline": false, "sketches": false, "bodies": false}))?)?;
+    let parameters: Parameters = parse(&call("parameters.list", json!({"favorites": true}))?)?;
+    Ok(svg(&items, options.gap, &Record { design, parameters, set: options.set, now }, options.label))
 }
 
 #[cfg(test)]
@@ -228,12 +262,14 @@ mod tests {
 
     /// Stands in for SolidCraft with one 10 x 10 x 2 box, and records the commands it gets.
     fn run(options: Value, log: &mut Vec<String>) -> Result<String, Failure<String>> {
-        export(&options.to_string(), &mut |command, args| {
+        export(&options.to_string(), 1_798_761_599, &mut |command, args| {
             log.push(format!("{command} {args}"));
             Ok(match command {
                 "inspect.measure" if args.get("names_only").is_some() => r#"{"bodies":[{"name":"Lid","definition":"Lid"},{"name":"Lid (Box:2)","definition":"Lid"}]}"#.into(),
                 "inspect.measure" => r#"{"bodies":[{"name":"Lid","vertices":8,"face_types":{"plane":6}}]}"#.to_string(),
                 "model.select" => r#"{"matches":[]}"#.into(),
+                "document.inspect" => r#"{"name":"Box"}"#.into(),
+                "parameters.list" => r#"{"parameters":[]}"#.into(),
                 _ => json!({
                     "positions": [[0,0,0],[10,0,0],[10,10,0],[0,10,0],[0,0,2],[10,0,2],[10,10,2],[0,10,2]],
                     "triangles": [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]]
@@ -246,7 +282,7 @@ mod tests {
     #[test]
     fn a_body_placed_twice_is_read_once_and_cut_twice() {
         let mut log = vec![];
-        let svg = run(json!({"parts": [{"name": "Lid"}, {"name": "Lid (Box:2)"}]}), &mut log).unwrap();
+        let svg = run(json!({"parts": [{"name": "Lid"}, {"name": "Lid (Box:2)"}], "label": false}), &mut log).unwrap();
         assert_eq!(
             log,
             [
@@ -256,6 +292,8 @@ mod tests {
                 r#"model.mesh {"body":"Lid","tolerance":0.1}"#,
                 r#"model.mesh {"body":"Lid","tolerance":0.035}"#,
                 r#"model.mesh {"body":"Lid","tolerance":0.01}"#,
+                r#"document.inspect {"bodies":false,"sketches":false,"timeline":false}"#,
+                r#"parameters.list {"favorites":true}"#,
             ]
         );
         assert_eq!(svg.matches("class=\"cut\"").count(), 2);
