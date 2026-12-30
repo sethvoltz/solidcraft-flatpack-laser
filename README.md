@@ -32,6 +32,31 @@ Flatpack isn't related to Flatpak, the Linux app format.
 - A part lies on its thinnest side, unless that would lose something, such as a hole through its
   edge, and another way up would lose nothing.
 
+### Export the same parts again
+
+Before exporting, select the parts in the Browser, bodies or whole components, then right-click one
+and choose **Save Named Selection**. Rename it in the Browser's **Named Selections** folder with F2.
+It is kept in the design, and Flatpack lists it under **Parts from**. Make one for each material, such as
+"3 mm ply" and "5 mm acrylic", and export each to its own file. Renamed parts are followed. If a part
+has been deleted, the export stops and names it. The other settings aren't saved with it.
+
+### Label and metadata
+
+**Add a visible label** writes the design, the named selection, the date in UTC, the part number and
+your favorite parameters below the parts, as light blue lines. Set the part number in SolidCraft's
+design properties, and mark a parameter as a favorite to include it. An SVG can't say that something
+isn't for the laser, so **turn the label off in your laser's software**, or it will be marked beside
+the parts:
+
+- **xTool Studio**: click the light blue layer in the color bar at the bottom, which selects only the
+  label, and turn off **Output**. Do this before setting up the cuts: until then the settings overview
+  lists the label in the same row as the cuts, and settings given to both would cut it too.
+- **LightBurn**: its color is that of tool layer T2, which is never sent to the laser. Check that it
+  landed there. If not, turn on **Allow Importing to Tool Layers** in the settings.
+
+The same details are always in the SVG's `<metadata>`, along with the author, the material and
+Flatpack's version, even without the label. Keep that in mind when you share a file.
+
 ## Limits
 
 The export stops, names the part and writes nothing when it would have to guess or leave something
@@ -45,7 +70,7 @@ Other limits:
 
 - SolidCraft limits how much of a body a plugin can read: about 160 characters of engraved text, or
   220 holes. Close to that limit, curves other than arcs can be up to 0.1 mm off instead of 0.01 mm.
-- The dialog picks bodies, not components.
+- The dialog picks bodies, not components. A named selection can hold both.
 
 ## Develop
 
@@ -55,7 +80,8 @@ Needs `brew install rustup wasm-tools`. `rust-toolchain.toml` pins the compiler.
     cargo test     # needs SolidCraft installed; tests the zip, so build first
 
 `src/geometry.rs` flattens a mesh, `src/path.rs` restores arcs, `src/sheet.rs` lays out and writes
-the SVG, and `src/export.rs` reads the design. `wit/plugin.wit` is SolidCraft 0.68.0's.
+the SVG, and `src/export.rs` reads the design. `src/sets.rs` reads named selections, `src/record.rs`
+writes the metadata, and `src/label.rs` draws the label. `wit/plugin.wit` is SolidCraft 0.68.0's.
 
 ### Releases
 

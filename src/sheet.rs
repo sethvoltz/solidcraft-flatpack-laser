@@ -1,11 +1,15 @@
 //! Arranges flat parts side by side and writes the SVG.
 
 use crate::geometry::{FlatPart, P2, Shape, contour_area};
+use crate::label::Label;
 use crate::path::{Curves, Path, number, trace, undrawn};
+use crate::record::Record;
 use std::fmt::Write;
 
 /// Blank border, in mm, so no line sits on the edge of the page.
 const MARGIN: f64 = 1.0;
+/// The least space, in mm, between the parts and the label.
+const ABOVE_LABEL: f64 = 5.0;
 
 /// One part ready to draw.
 pub struct Drawing {
@@ -78,7 +82,7 @@ pub fn arrange(sizes: &[(f64, f64)], gap: f64) -> (Vec<(f64, f64)>, (f64, f64)) 
     (places, (width, y + row))
 }
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control())
         .map(|c| match c {
@@ -91,14 +95,23 @@ fn escape(text: &str) -> String {
         .collect()
 }
 
-/// The SVG for parts with their names.
-pub fn svg(items: &[(&str, &Drawing)], gap: f64) -> String {
+/// The SVG for parts with their names. The record goes in as metadata, and below the parts if `labelled`.
+pub fn svg(items: &[(&str, &Drawing)], gap: f64, record: &Record, labelled: bool) -> String {
     let sizes: Vec<_> = items.iter().map(|(_, d)| d.size()).collect();
-    let (places, (width, height)) = arrange(&sizes, gap);
+    let (places, (mut width, mut height)) = arrange(&sizes, gap);
+    let mut below = None;
+    if labelled {
+        let label = Label::new(&record.label(), width);
+        let (wide, tall) = label.size();
+        let top = height + gap.max(ABOVE_LABEL);
+        (width, height) = (width.max(wide), top + tall);
+        below = Some(label.data(MARGIN, MARGIN + top));
+    }
     let (w, h) = (number(width + 2.0 * MARGIN), number(height + 2.0 * MARGIN));
     let mut out = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"0 0 {w} {h}\">\n"
     );
+    out += &record.metadata();
     for ((name, part), (x, y)) in items.iter().zip(places) {
         let to_page = |p: P2| [MARGIN + x + p[0] - part.low[0], MARGIN + y + part.high[1] - p[1]];
         let data = |paths: &[Path]| paths.iter().map(|p| p.data(&to_page)).collect::<String>();
@@ -113,6 +126,11 @@ pub fn svg(items: &[(&str, &Drawing)], gap: f64) -> String {
             writeln!(out, "<path class=\"cut\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"0.1\" d=\"{}\"/>", cut.data(&to_page)).unwrap();
         }
         out += "</g>\n";
+    }
+    if let Some(data) = below {
+        // The color of LightBurn's tool layer T2, which it never sends to the laser. One path, so
+        // that it is one thing to switch off in xTool Studio.
+        writeln!(out, "<g>\n<title>Label, not for the laser</title>\n<path class=\"label\" fill=\"none\" stroke=\"#0c96d9\" stroke-width=\"0.1\" d=\"{data}\"/>\n</g>").unwrap();
     }
     out + "</svg>\n"
 }

@@ -112,6 +112,9 @@ fn read(svg: &str) -> Vec<Part> {
 
     let mut parts: Vec<Part> = vec![];
     for line in svg.lines() {
+        if line == "<title>Label, not for the laser</title>" {
+            continue;
+        }
         if let Some(title) = line.strip_prefix("<title>") {
             parts.push(Part { title: title.trim_end_matches("</title>").into(), cuts: vec![], engraving: vec![], scores: vec![] });
         }
@@ -119,6 +122,12 @@ fn read(svg: &str) -> Vec<Part> {
         let contours: Vec<Contour> = d.split('M').skip(1).map(|c| contour(&format!("M{c}"))).collect();
         for p in contours.iter().flat_map(|c| &c.points) {
             assert!((0..2).all(|k| p[k] >= 0.99 && p[k] <= page[k] - 0.99), "{p:?} is off the page");
+        }
+        if line.contains("class=\"label\"") {
+            assert_eq!((attribute(line, "fill").unwrap(), attribute(line, "stroke").unwrap()), ("none".into(), "#0c96d9".into()));
+            let lowest = parts.iter().map(|p| p.outline().bounds()).map(|[_, t, _, h]| t + h).fold(0.0, f64::max);
+            assert!(contours.iter().all(|c| c.bounds()[1] >= lowest + 5.0 - TOLERANCE), "the label is clear of the parts");
+            continue;
         }
         let part = parts.last_mut().unwrap();
         match attribute(line, "class").unwrap().as_str() {
@@ -721,4 +730,135 @@ fn an_imported_mesh_exports() {
     assert_eq!((parts[0].cuts.len(), parts[0].engraving.len()), (2, 1));
     near(parts[0].inside(parts[0].outline()), [0.0, 0.0, 80.0, 50.0]);
     near(parts[0].inside(&parts[0].engraving[0]), [40.0, 30.0, 20.0, 10.0]);
+}
+
+fn save_set(name: &str, items: Value) -> Value {
+    json!({"command": "named_selection.save", "params": {"name": name, "items": items}})
+}
+fn titles(parts: &[Part]) -> Vec<&str> {
+    parts.iter().map(|p| p.title.as_str()).collect()
+}
+
+#[test]
+fn a_named_selection_exports_its_bodies_and_components_even_once_renamed() {
+    let test = "set";
+    let parts = export(
+        test,
+        json!([
+            cube("Base", [0.0, 0.0, 0.0], [60.0, 40.0, 3.0]),
+            cube("Lid", [0.0, 60.0, 0.0], [50.0, 30.0, 3.0]),
+            cube("Other", [0.0, 120.0, 0.0], [10.0, 10.0, 3.0]),
+            {"command": "component.create", "params": {"name": "Leg"}},
+            cube("Panel", [200.0, 0.0, 0.0], [20.0, 10.0, 5.0]),
+            {"command": "component.create", "params": {"name": "Inner"}},
+            cube("Nested", [300.0, 0.0, 0.0], [12.0, 12.0, 5.0]),
+            {"command": "component.activate", "params": {"component": 0}},
+            {"command": "occurrence.copy", "params": {"component": "Leg", "translate": [0, 100, 0]}},
+            {"command": "select.set", "params": {"items": [{"type": "body", "name": "Base"}, {"type": "body", "name": "Lid"}]}},
+            {"command": "named_selection.save", "params": {"name": "3 mm ply"}},
+            {"command": "body.rename", "params": {"body": "Lid", "name": "Cover"}},
+        ]),
+        &[],
+        json!({"set": "3 mm ply"}),
+    )
+    .unwrap();
+    assert_eq!(titles(&parts), ["Base (3 mm)", "Cover (3 mm)"]);
+    near(parts[1].inside(parts[1].outline()), [0.0, 0.0, 50.0, 30.0]);
+
+    // The placements' ids are SolidCraft's to choose, so read them from the design.
+    let design = scratch().join("set.sc").to_str().unwrap().to_owned();
+    let list: Value = serde_json::from_str(&cli(&["exec", "--in", &design, "component.list", "{}"]).unwrap()).unwrap();
+    let placed = |name: &str| {
+        let all = list["components"].as_array().unwrap().iter().flat_map(|c| c["children"].as_array().unwrap());
+        all.into_iter().find(|o| o["name"] == name).unwrap_or_else(|| panic!("{list}"))["id"].clone()
+    };
+    let (first, second, inner) = (placed("Leg:1"), placed("Leg:2"), placed("Inner:1"));
+    let (script, with_sets) = (file("set_components", "json"), file("set_components", "sc"));
+    let commands = [
+        // The panel is in the component and picked by itself too, but is one part.
+        save_set("One leg", json!([{"type": "occurrence", "path": [second]}, {"type": "body", "name": "Panel (Leg:2)"}])),
+        save_set("Inside", json!([{"type": "occurrence", "path": [first, inner]}])),
+    ];
+    std::fs::write(&script, json!({"commands": commands}).to_string()).unwrap();
+    cli(&["run", &script, "--in", &design, "--save", &with_sets, "--quiet", "--param-check", "strict"]).unwrap();
+    let parts = export_design("set_leg", &with_sets, &[], json!({"set": "One leg"})).unwrap();
+    assert_eq!(titles(&parts), ["Panel (Leg:2) (5 mm)", "Nested (Leg:2/Inner:1) (5 mm)"]);
+    let parts = export_design("set_inside", &with_sets, &[], json!({"set": "Inside"})).unwrap();
+    assert_eq!(titles(&parts), ["Nested (5 mm)"]);
+}
+
+#[test]
+fn a_named_selection_that_lost_a_part_is_refused_even_if_its_name_was_taken() {
+    let lid = json!([{"type": "body", "name": "Base"}, {"type": "body", "name": "Lid"}]);
+    let mut design = vec![
+        cube("Base", [0.0, 0.0, 0.0], [60.0, 40.0, 3.0]),
+        cube("Lid", [60.0, 0.0, 0.0], [50.0, 40.0, 3.0]),
+        save_set("Ply", lid),
+        json!({"command": "solid.combine", "params": {"target": "Base", "tools": ["Lid"], "operation": "join"}}),
+    ];
+    let message = "“Lid” is no longer in the design. Update the named selection “Ply”.";
+    let error = export("set_lost", Value::Array(design.clone()), &[], json!({"set": "Ply"})).err().unwrap();
+    assert!(error.contains(message), "{error}");
+    design.push(cube("Lid", [0.0, 100.0, 0.0], [5.0, 5.0, 3.0]));
+    let error = export("set_taken", Value::Array(design), &[], json!({"set": "Ply"})).err().unwrap();
+    assert!(error.contains(message), "{error}");
+}
+
+#[test]
+fn a_named_selection_that_does_not_exist_or_has_no_bodies_is_refused() {
+    let design = json!([cube("Base", [0.0, 0.0, 0.0], [60.0, 40.0, 3.0]), save_set("Face", json!([{"type": "face", "body": "Base", "index": 0}]))]);
+    for set in ["Gone", "Face"] {
+        let error = export(&format!("set_{set}"), design.clone(), &[], json!({"set": set})).err().unwrap();
+        assert!(error.contains("`set` is outside the dialog hook's available choices"), "{error}");
+    }
+    let error = export("set_none", design, &[], json!({})).err().unwrap();
+    assert!(error.contains("has too few items"), "{error}");
+}
+
+#[test]
+fn the_svg_says_where_and_when_it_came_from() {
+    let parameter = |name: &str, expression: &str, unit: &str, favorite: bool| json!({"command": "parameters.add", "params": {"name": name, "expression": expression, "unit": unit, "favorite": favorite}});
+    let design = json!([
+        cube("Base", [0.0, 0.0, 0.0], [60.0, 40.0, 3.0]),
+        {"command": "document.metadata.set", "params": {"values": {"part_number": "PN-7", "revision": "C", "author": "A & B", "material": "Birch"}}},
+        parameter("serial", "S/N \"42\"", "text", true),
+        parameter("wall", "3", "mm", true),
+        parameter("count", "7", "", true),
+        parameter("secret", "9", "mm", false),
+        save_set("Ply <3>", json!([{"type": "body", "name": "Base"}])),
+    ]);
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let before = now();
+    export("record", design.clone(), &[], json!({"set": "Ply <3>"})).unwrap();
+    let after = now();
+    let svg = std::fs::read_to_string(scratch().join("record.svg")).unwrap();
+    let element = svg.lines().find(|l| l.starts_with("<export ")).unwrap();
+
+    let stamp = element.split(" date=\"").nth(1).unwrap().split('"').next().unwrap();
+    let seconds = |now: u64| format!("{:02}:{:02}:{:02}Z", now / 3600 % 24, now / 60 % 60, now % 60);
+    assert!((before..=after).any(|t| stamp.ends_with(&seconds(t))) && stamp.len() == "2026-12-30T00:00:00Z".len(), "{stamp}");
+    let version = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("dist/flatpack/plugin.json")).unwrap();
+    let version = serde_json::from_str::<Value>(&version).unwrap()["version"].as_str().unwrap().to_owned();
+    assert_eq!(
+        element,
+        format!(
+            "<export xmlns=\"https://github.com/sethvoltz/solidcraft-flatpack-laser\" flatpack=\"{version}\" date=\"{stamp}\" design=\"record\" set=\"Ply &lt;3&gt;\" part-number=\"PN-7\" author=\"A &amp; B\" material=\"Birch\">"
+        )
+    );
+    let parameters: Vec<_> = svg.lines().filter(|l| l.starts_with("<parameter ")).collect();
+    assert_eq!(
+        parameters,
+        [
+            "<parameter name=\"wall\" value=\"3\" unit=\"mm\"/>",
+            "<parameter name=\"count\" value=\"7\"/>",
+            "<parameter name=\"serial\" value=\"S/N &quot;42&quot;\"/>",
+        ]
+    );
+    assert_eq!(svg.matches("class=\"label\"").count(), 1);
+
+    // Without the label the page is only as big as the part, and the metadata stays.
+    export("record_plain", design, &[], json!({"set": "Ply <3>", "label": false})).unwrap();
+    let plain = std::fs::read_to_string(scratch().join("record_plain.svg")).unwrap();
+    assert!(plain.contains("width=\"62mm\" height=\"42mm\""), "{plain}");
+    assert_eq!((plain.matches("class=\"label\"").count(), plain.matches("<export ").count()), (0, 1));
 }

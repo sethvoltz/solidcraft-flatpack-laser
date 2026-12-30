@@ -5,14 +5,16 @@
   "description": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
   "updates": {"github": "sethvoltz/solidcraft-flatpack-laser"},
   "min_host_version": "0.68.0",
-  "capabilities": ["formats@0.2"],
+  "capabilities": ["formats@0.2", "dialog@0.1"],
   "runtime": {
     "module": "flatpack.wasm",
-    "commands": ["inspect.measure", "model.mesh", "model.select"],
+    "commands": ["component.list", "document.inspect", "inspect.measure", "model.mesh", "model.select", "named_selection.list", "parameters.list"],
+    "permissions": {"clock": true},
     "entries": [
       {
         "name": "svg",
         "kind": "exporter",
+        "dialog_hook": true,
         "extensions": ["svg"],
         "label": "Flatpack Laser SVG",
         "input_schema": {
@@ -20,11 +22,19 @@
           "required": ["parts"],
           "x-solidcraft-field-order": "declared",
           "properties": {
+            "set": {
+              "type": "string",
+              "title": "Parts from",
+              "description": "A named selection saved in the design, or bodies picked now",
+              "default": "",
+              "x-solidcraft-choices": "hook"
+            },
             "parts": {
               "type": "array",
               "title": "Parts",
               "description": "The bodies to cut",
               "minItems": 1,
+              "x-solidcraft-visible-when": {"field": "set", "eq": ""},
               "x-solidcraft-selection": {"version": 1, "accept": ["body"]}
             },
             "gap": {
@@ -68,6 +78,12 @@
               "title": "Allow what a laser can't make",
               "description": "Leave out raised details and holes in the edges, and engrave deep recesses",
               "default": false
+            },
+            "label": {
+              "type": "boolean",
+              "title": "Add a visible label",
+              "description": "Design, parts, date and favorite parameters, below the parts in light blue. Turn off its output in your laser's software",
+              "default": true
             }
           }
         }
