@@ -45,6 +45,9 @@ jobs:
           bad=$(git log --no-merges --format='%h %s' 'HEAD^1..HEAD^2' | grep -vE "^[0-9a-f]+ ($types)(\([^)]*\))?!?: ." || true)
           [ -z "$bad" ] || { echo "::error::Start each commit with a type, such as 'fix: ...'"; echo "$bad"; exit 1; }
 
+      - name: Check the Workshop manifest has the right version
+        run: .github/check-version.sh
+
       - name: Use the newest SolidCraft
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
@@ -78,8 +81,6 @@ jobs:
           echo "${version:-No release}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: ./build.sh
 
       - run: cargo clippy --locked --all-targets -- -D warnings

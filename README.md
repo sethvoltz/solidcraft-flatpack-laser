@@ -3,6 +3,8 @@
 A SolidCraft plugin that lays finished parts flat and exports a real-size SVG for a laser cutter.
 It reads the solid, not its sketches, so mirrors, patterns, fillets and chamfers all count.
 
+![A finger-jointed box in SolidCraft, and the sheet Flatpack exports for it](docs/cover.png)
+
 ## Install
 
 In SolidCraft 0.68 or later on the desktop, open **Preferences > Plugins > Install from URL…** and enter
@@ -88,7 +90,12 @@ writes the metadata, and `src/label.rs` draws the label. `wit/plugin.wit` is Sol
 Pull requests are rebased onto `main`, and each merge makes at most one release, sized by its largest
 change. `fix:`, `perf:` and `revert:` commits are a patch, `feat:` is a minor version, and `!`, as in
 `feat!:`, is a major one. Other types release nothing. Only the first line of a commit counts, not a
-`BREAKING CHANGE:` footer. The version lives in the git tag, so there is no version number to edit.
+`BREAKING CHANGE:` footer.
+
+A pull request that releases something also sets the new `version` in `solidcraft-workshop.json`, since
+the SolidCraft Workshop needs it on `main` before the release is tagged. The check fails if it's wrong
+and says what it should be. Renovate sets it on its own pull requests. The Workshop lists each new
+release by itself within about 30 minutes.
 
 A change that could break someone's workflow, such as different line colors or a renamed option,
 needs a `!`.

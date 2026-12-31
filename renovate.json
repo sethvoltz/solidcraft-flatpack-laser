@@ -7,6 +7,18 @@
     {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "These are fix(deps) commits, which release a patch, so the manifest needs its version",
+      "matchManagers": ["cargo"],
+      "matchDepTypes": ["dependencies"],
+      "bumpVersions": [
+        {
+          "filePatterns": ["solidcraft-workshop.json"],
+          "matchStrings": ["\"version\": \"(?<version>[^\"]+)\""],
+          "bumpType": "patch"
+        }
+      ]
     }
   ],
   "customManagers": [

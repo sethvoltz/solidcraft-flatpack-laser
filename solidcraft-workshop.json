@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "flatpack",
+  "name": "Flatpack",
+  "kind": "plugin",
+  "version": "1.2.1",
+  "licence": "MIT",
+  "min_app_version": "0.68.0",
+  "summary": "Lays the parts you pick flat and exports a real-size SVG for a laser cutter, with cuts and engraving kept apart.",
+  "description": "README.md",
+  "category": "tools",
+  "tags": ["laser", "laser-cutting", "svg", "export", "engraving", "flat-pack", "xtool", "lightburn"],
+  "permissions": ["clock"],
+  "files": [
+    { "asset": "flatpack.zip", "role": "package" },
+    { "path": "docs/cover.png", "role": "image" }
+  ]
+}
