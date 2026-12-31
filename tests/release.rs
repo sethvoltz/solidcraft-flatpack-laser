@@ -1,5 +1,6 @@
 //! Runs the release scripts in .github in small git repos.
 
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -105,4 +106,48 @@ fn notes_group_commits_oldest_first_and_leave_out_the_rest() {
          [All changes](https://github.com/me/plugin/compare/v1.2.3...v2.0.0)"
     );
     assert_eq!(notes(&dir, "2.0.0"), expected);
+}
+
+/// Whether check-version.sh accepts this version in the manifest, and what it prints.
+fn check(dir: &Path, version: &str) -> (bool, String) {
+    std::fs::write(dir.join("solidcraft-workshop.json"), format!("{{\"version\": \"{version}\"}}")).unwrap();
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/.github/check-version.sh");
+    let out = Command::new(script).current_dir(dir).output().unwrap();
+    (out.status.success(), String::from_utf8(out.stdout).unwrap().trim().to_owned())
+}
+
+#[test]
+fn the_manifest_needs_the_next_version_before_a_release() {
+    let dir = repo("check-release", &["v1.2.3"]);
+    commit(&dir, "feat: a");
+    let error = |have| (false, format!("::error file=solidcraft-workshop.json::Set \"version\" to 1.3.0, not {have}"));
+    assert_eq!(check(&dir, "1.3.0"), (true, String::new()));
+    assert_eq!(check(&dir, "1.2.3"), error("1.2.3"));
+    assert_eq!(check(&dir, "1.2.4"), error("1.2.4"));
+}
+
+#[test]
+fn the_manifest_keeps_the_last_version_without_a_release() {
+    let dir = repo("check-none", &["v1.2.3"]);
+    commit(&dir, "docs: a");
+    assert_eq!(check(&dir, "1.2.3"), (true, String::new()));
+    assert_eq!(check(&dir, "1.2.4"), (false, "::error file=solidcraft-workshop.json::Set \"version\" to 1.2.3, not 1.2.4".to_owned()));
+}
+
+/// The Workshop shows its own manifest, so it has to say what plugin.json does.
+#[test]
+fn the_workshop_manifest_matches_the_plugin() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |path| serde_json::from_str::<Value>(&std::fs::read_to_string(root.join(path)).unwrap()).unwrap();
+    let (workshop, plugin) = (read("solidcraft-workshop.json"), read("plugin/plugin.json"));
+    for (theirs, ours) in [("id", "id"), ("name", "name"), ("summary", "description"), ("min_app_version", "min_host_version")] {
+        assert_eq!(workshop[theirs], plugin[ours], "{theirs}");
+    }
+    let permissions: Vec<_> = plugin["runtime"]["permissions"].as_object().unwrap().keys().collect();
+    assert_eq!(workshop["permissions"], serde_json::json!(permissions));
+    for file in workshop["files"].as_array().unwrap() {
+        if let Some(path) = file["path"].as_str() {
+            assert!(std::fs::read(root.join(path)).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"), "{path} is a PNG");
+        }
+    }
 }

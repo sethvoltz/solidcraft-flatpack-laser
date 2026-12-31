@@ -8,8 +8,8 @@ done
 export PATH
 CLI="${SOLIDCRAFT_CLI:-/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli}"
 
-# Tags hold the version, so plugin.json has a placeholder. CI sets VERSION for a release.
-VERSION="${VERSION:-$(git describe --tags --abbrev=0 --match 'v[0-9]*' | sed 's/^v//')}"
+# solidcraft-workshop.json holds the version, so plugin.json has a placeholder.
+VERSION=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' solidcraft-workshop.json)
 export VERSION # The SVG's metadata says which version made it.
 
 # Keep this machine's paths out of the published plugin.
