@@ -29,8 +29,8 @@ jobs:
     env:
       WASM_TOOLS: v1.264.0 # bytecodealliance/wasm-tools
       WASM_TOOLS_SHA256: cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1
-      SOLIDCRAFT: v0.72.1 # tangency-labs/solidcraft
-      SOLIDCRAFT_SHA256: 5cace02ad42e17761d5a9111e1ec370e5512869c93028df7b321486f4b918930
+      SOLIDCRAFT: v0.73.0 # tangency-labs/solidcraft
+      SOLIDCRAFT_SHA256: 7ac0b38256450bc4579180b43885e1dad7d8a4d64adb0f0e459bbb84c2e9e168
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
